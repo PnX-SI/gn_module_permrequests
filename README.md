@@ -128,10 +128,9 @@ GeoNature.
     - `DEFAULT_DAYS` : durée par défaut en jours des permissions accordées lors d'une demande. La date d'expiration des permissions dans le formulaire d'une demande sera automatiquement calculée en prenant en compte le nombre de jours défini ici. Par défaut : _30 jours_.
     - `MAX_DAYS` : durée maximale par défaut en jours des permissions accordées lors d'une demande. La date d'expiration maximale sélectionnable dans le formulaire d'une demande sera automatiquement calculée en prenant en compte le nombre de jours défini ici. Par défaut : _365 jours_.
 - `PERMISSIONS_TO_CREATE` : contient une liste d'objets permettant de définir les permissions créées par une demande de permission. Le format de chaque objet est le suivant `{"module": "<code-du-module>", "action": "<code-de-l'action>"}`.
-- `SCOPE_FILTER` : section permettant de configurer l'affichage du filtre lié à la sensibilité au sein de la demande.
-    - `SCOPE_FILTER.DISPLAY_ENABLED` : affiche (`true`) ou pas (`false`) la possibilité de sélectionner la portée d'une demande.
-    - `SCOPE_FILTER.ALLOWED_VALUES` : liste des valeurs autorisées pour le filtre de portée vérifiées côté serveur. Par défaut : utilisateur (`USER`) et organisme (`ORGANISM`). Ne devrait pas être modifié.
-    - `SCOPE_FILTER.DEFAULT_VALUE` : permet de définir la valeur par défaut (`USER`) pour le filtre de portée de la demande.
+- `ORGANISM_REQUESTS` : section permettant de configurer les demandes faites pour les membres de l'organisme de l'auteur (anciennement `SCOPE_FILTER`).
+    - `ORGANISM_REQUESTS.ENABLED` : propose (`true`) ou pas (`false`) la question « Pour qui faites-vous cette demande ? ». Désactivée, le serveur refuse aussi toute nouvelle demande pour l'organisme. Avec « Les membres de <organisme> », les permissions sont attribuées à chaque compte actif partageant l'organisme de l'auteur au moment de la demande, pas aux comptes créés ensuite. La question n'apparaît que si l'organisme compte un autre membre actif.
+    - `ORGANISM_REQUESTS.EXCLUDED_UUIDS` : liste des `uuid_organisme` dont les membres ne peuvent faire une demande que pour eux-mêmes, par exemple les organismes « Autre » ou « ALL » créés par défaut. Par défaut : `[]`.
 - `SENSITIVITY_FILTER` : section permettant de configurer l'affichage du filtre lié à la sensibilité au sein de la demande.
     - `SENSITIVITY_FILTER.DISPLAY_ENABLED` : affiche (`true`) ou pas (`false`) la coche permettant de définir le filtre de sensibilité de la demande.
     - `SENSITIVITY_FILTER.DEFAULT_VALUE` : valeur par défaut du filtre de sensibilité de la demande, définir à `true` pour flouter les données sensibles. Par défaut : `false`.

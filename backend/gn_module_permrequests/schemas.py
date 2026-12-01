@@ -96,7 +96,7 @@ class PermissionRequestSchema(CruvedSchemaMixin, SQLAlchemySchema):
     validated = fields.Boolean(attribute="validated", allow_none=True, dump_only=True)
     validation_date = fields.DateTime(attribute="validation_date", allow_none=True, dump_only=True)
     sensitivity_filter = fields.Boolean(attribute="sensitivity_filter", dump_only=True)
-    scope = fields.Method("get_scope", dump_only=True)
+    beneficiary_type = fields.Function(lambda obj: obj.beneficiary_type, dump_only=True)
     description = auto_field()
 
     additional_data = auto_field()
@@ -108,6 +108,8 @@ class PermissionRequestSchema(CruvedSchemaMixin, SQLAlchemySchema):
     custom_area = fields.Nested(CustomAreaSchema, allow_none=True, dump_only=True)
     author = fields.Nested(PermissionRequestUserSchema, dump_only=True)
     validator = fields.Nested(PermissionRequestUserSchema, dump_only=True)
+    beneficiaries = fields.Method("get_beneficiaries", dump_only=True)
+    organism_name = fields.Function(lambda obj: obj.organism and obj.organism.nom_organisme)
     status = fields.Method("get_status", dump_only=True)
     cruved = fields.Method("get_cruved", dump_only=True)
 
@@ -125,8 +127,18 @@ class PermissionRequestSchema(CruvedSchemaMixin, SQLAlchemySchema):
             obj.id_validator,
         )
 
-    def get_scope(self, obj):
-        return obj.scope
+    def get_beneficiaries(self, obj):
+        # beneficiaries are fixed at request time, flag those whose situation changed since
+        roles = {p.id_role: p.role for p in obj.permissions}
+        return [
+            {
+                **PermissionRequestUserSchema().dump(role),
+                "active": role.active,
+                "left_organism": obj.id_organism is not None
+                and role.id_organisme != obj.id_organism,
+            }
+            for role in roles.values()
+        ]
 
     def get_cruved(self, obj):
         base = CruvedSchemaMixin.get_cruved(self, obj)

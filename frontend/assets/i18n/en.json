@@ -17,9 +17,9 @@
             "Validate": "I accept the terms of this convention"
         },
         "Enums": {
-            "Scope" : {
+            "BeneficiaryType" : {
                 "ORGANISM": "Organism",
-                "USER": "User"
+                "USER": "Author only"
             },
             "Sensitivity": {
                 "TRUE": "Yes",
@@ -52,13 +52,17 @@
                 "Required": "You must accept the terms of use to submit the request."
             },
             "Beneficiary": {
-                "Title": "Beneficiary",
-                "Subtitle": "Author and scope of the request.",
+                "Title": "Beneficiaries",
+                "Subtitle": "Author and beneficiaries of the request.",
                 "Author": "Author",
-                "Scope": {
-                    "Label": "Scope",
-                    "Organism": "My organism",
-                    "Required": "The scope is required.",
+                "Beneficiaries": "Beneficiaries",
+                "MembersCount": "{{count}} members",
+                "Inactive": "account disabled",
+                "LeftOrganism": "no longer a member of the organism",
+                "BeneficiaryType": {
+                    "Label": "Who is this request for?",
+                    "Organism": "The {{count}} members of {{organism}}",
+                    "Required": "This choice is required.",
                     "User": "Only me"
                 }
             },
@@ -128,7 +132,7 @@
                 "CreationDate": "Created on",
                 "ExpirationDate": "Expires on",
                 "Id": "ID",
-                "Scope": "Scope",
+                "BeneficiaryType": "Beneficiaries",
                 "Sensitivity": "Blurring",
                 "Status": "Status",
                 "Taxa": "Taxonomic group(s)",
@@ -140,7 +144,7 @@
             "Filters": {
                 "Labels": {
                     "MyValidations": "My validations",
-                    "Scope": "Scope",
+                    "BeneficiaryType": "Beneficiaries",
                     "Sensitivity": "Blurring",
                     "Status": "Status"
                 }

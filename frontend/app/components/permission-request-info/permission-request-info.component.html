@@ -25,11 +25,33 @@
         </div>
 
         <div class="Field Field--inline">
-          <label for="scope">
-            {{ 'Permrequests.Form.Beneficiary.Scope.Label' | translate }}
+          <label for="beneficiary_type">
+            {{ 'Permrequests.Form.Beneficiary.Beneficiaries' | translate }}
           </label>
-          <div id="scope">{{ getScopeLabel(permissionRequest.scope) }}</div>
+          <div id="beneficiary_type">
+            {{ getBeneficiaryTypeLabel(permissionRequest.beneficiary_type) }}
+          </div>
         </div>
+        <ul
+          class="PermissionRequestInfo__beneficiaries"
+          *ngIf="permissionRequest.beneficiaries.length > 1"
+        >
+          <li *ngFor="let beneficiary of permissionRequest.beneficiaries">
+            {{ beneficiary.nom_complet }}
+            <span
+              class="badge badge-warning"
+              *ngIf="!beneficiary.active"
+            >
+              {{ 'Permrequests.Form.Beneficiary.Inactive' | translate }}
+            </span>
+            <span
+              class="badge badge-warning"
+              *ngIf="beneficiary.left_organism"
+            >
+              {{ 'Permrequests.Form.Beneficiary.LeftOrganism' | translate }}
+            </span>
+          </li>
+        </ul>
 
         <div
           class="Field"

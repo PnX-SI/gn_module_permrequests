@@ -28,9 +28,10 @@ import { AuthService } from '@geonature/components/auth/auth.service';
 import { I18nService } from '@geonature/shared/translate/i18n-service';
 
 import {
-  DEFAULT_SCOPE,
+  DEFAULT_BENEFICIARY_TYPE,
   PermissionRequest,
-  PermissionRequestScope,
+  PermissionRequestRole,
+  PermissionRequestBeneficiaryType,
 } from '../../models/permissionRequest';
 import {
   PermissionRequestPayload,
@@ -51,7 +52,7 @@ type PermissionRequestFormValue = {
   description: string | null;
   expiration_date: NgbDateStruct | string | null;
   sensitivity_filter: boolean;
-  scope: PermissionRequestScope;
+  beneficiary_type: PermissionRequestBeneficiaryType;
   acknowledgeTerms: boolean;
   taxa: any[];
   areas: number[];
@@ -82,15 +83,16 @@ export class PermissionRequestFormComponent {
   readonly shouldDisplaySensitivityFilter: boolean;
   readonly sensitivityFilterDefaultValue: boolean;
 
-  readonly shouldDisplayScopeFilter: boolean;
-  readonly scopeFilterDefaultValue: PermissionRequestScope;
+  readonly organismRequestsEnabled: boolean;
+  organismMembers: PermissionRequestRole[] = [];
+  organismName: string | null = null;
 
   readonly shouldDisplayTaxaFilter: boolean;
   readonly taxaRankMin: string;
   readonly taxaValueFieldName: string;
 
   readonly allowCustomArea: boolean;
-  readonly PermissionRequestScope = PermissionRequestScope;
+  readonly PermissionRequestBeneficiaryType = PermissionRequestBeneficiaryType;
   readonly sections = PERMISSION_REQUEST_SECTIONS;
 
   readonly shouldDisplayConvention: boolean;
@@ -142,8 +144,7 @@ export class PermissionRequestFormComponent {
     this.defaultPermissionsDays = moduleConfig.PERMISSIONS_DURATION.DEFAULT_DAYS;
     this.maxPermissionsDays = moduleConfig.PERMISSIONS_DURATION.MAX_DAYS;
 
-    this.shouldDisplayScopeFilter = !!moduleConfig.SCOPE_FILTER.DISPLAY_ENABLED;
-    this.scopeFilterDefaultValue = moduleConfig.SCOPE_FILTER.DEFAULT_VALUE ?? DEFAULT_SCOPE;
+    this.organismRequestsEnabled = !!moduleConfig.ORGANISM_REQUESTS.ENABLED;
 
     this.shouldDisplayTaxaFilter = !!moduleConfig.TAXA_FILTER.DISPLAY_ENABLED;
     this.taxaRankMin = moduleConfig.TAXA_FILTER.RANK_MIN;
@@ -170,6 +171,21 @@ export class PermissionRequestFormComponent {
     this.dynamicFormGrp = this.createDynamicForm();
 
     this._i18nService.initializeModuleTranslateService(this._translateService);
+
+    if (this.organismRequestsEnabled) {
+      this._permissionRequestService.getOrganismMembers().subscribe((result) => {
+        this.organismMembers = result.members;
+        this.organismName = result.organism_name;
+      });
+    }
+  }
+
+  // an admin editing someone else's request would see their own organism
+  get canRequestForOrganism(): boolean {
+    const isAuthor =
+      !this.permissionRequest ||
+      this.permissionRequest.id_author === Number(this._authService.getCurrentUser()?.id_role);
+    return isAuthor && this.organismMembers.length > 1;
   }
 
   // //////////////////////////////////////////////////////////////////////////
@@ -206,7 +222,7 @@ export class PermissionRequestFormComponent {
     let defaultFormGroup = {
       description: [''],
       expiration_date: [this.defaultEndExpirationDate, [Validators.required]],
-      scope: [this.scopeFilterDefaultValue, [Validators.required]],
+      beneficiary_type: [DEFAULT_BENEFICIARY_TYPE, [Validators.required]],
       sensitivity_filter: [this.sensitivityFilterDefaultValue],
       acknowledgeTerms: [false, this.shouldDisplayAcknowledgement ? Validators.requiredTrue : []],
       taxa: [[]],
@@ -394,7 +410,7 @@ export class PermissionRequestFormComponent {
       expiration_date: this._dateParser.format(rawValue.expiration_date) as unknown as string,
       taxa: this._extractTaxaIdentifiers(rawValue.taxa),
       areas: this.isCustomAreaMode ? [] : this._extractAreaIdentifiers(rawValue.areas),
-      scope: rawValue.scope,
+      beneficiary_type: rawValue.beneficiary_type,
       sensitivity_filter: !!rawValue.sensitivity_filter,
       custom_area: this._buildCustomAreaPayload(),
     };
@@ -506,8 +522,8 @@ export class PermissionRequestFormComponent {
     if (!!rawValue.sensitivity_filter !== !!this.permissionRequest.sensitivity_filter) return false;
 
     if (
-      (rawValue.scope ?? this.scopeFilterDefaultValue) !==
-      (this.permissionRequest.scope ?? this.scopeFilterDefaultValue)
+      (rawValue.beneficiary_type ?? DEFAULT_BENEFICIARY_TYPE) !==
+      (this.permissionRequest.beneficiary_type ?? DEFAULT_BENEFICIARY_TYPE)
     )
       return false;
 
@@ -567,7 +583,7 @@ export class PermissionRequestFormComponent {
       this.form.reset({
         description: '',
         expiration_date: this.defaultEndExpirationDate,
-        scope: this.scopeFilterDefaultValue,
+        beneficiary_type: DEFAULT_BENEFICIARY_TYPE,
         sensitivity_filter: this.sensitivityFilterDefaultValue,
         acknowledgeTerms: this.shouldDisplayAcknowledgement ? false : true,
         taxa: [],
@@ -583,7 +599,7 @@ export class PermissionRequestFormComponent {
         expiration_date: this.permissionRequest.expiration_date
           ? this._dateParser.parse(this.permissionRequest.expiration_date)
           : null,
-        scope: this.permissionRequest.scope ?? this.scopeFilterDefaultValue,
+        beneficiary_type: this.permissionRequest.beneficiary_type ?? DEFAULT_BENEFICIARY_TYPE,
         sensitivity_filter: !!this.permissionRequest.sensitivity_filter,
         acknowledgeTerms: true,
         taxa: (this.permissionRequest.taxa ?? []).map((taxon) => taxon[this.taxaValueFieldName]),
@@ -634,8 +650,8 @@ export class PermissionRequestFormComponent {
     return this.form.get('acknowledgeTerms');
   }
 
-  get scopeControl() {
-    return this.form.get('scope');
+  get beneficiaryTypeControl() {
+    return this.form.get('beneficiary_type');
   }
 
   get sensitivityFilterControl() {

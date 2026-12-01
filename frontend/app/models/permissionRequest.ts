@@ -17,7 +17,7 @@ export interface PermissionRequest {
   expiration_date: string | null;
   validated: boolean | null;
   sensitivity_filter: boolean;
-  scope: PermissionRequestScope | null;
+  beneficiary_type: PermissionRequestBeneficiaryType | null;
   description: string | null;
   additional_data: object | null;
   custom_fields: PermissionRequestCustomField[] | null;
@@ -29,11 +29,18 @@ export interface PermissionRequest {
   status: STATUS | null;
   author: PermissionRequestRole | null;
   validator: PermissionRequestRole | null;
+  beneficiaries: PermissionRequestBeneficiary[];
+  organism_name: string | null;
   cruved: Cruved | null;
 }
 
 export interface PermissionRequestRole {
   nom_complet: string | null;
+}
+
+export interface PermissionRequestBeneficiary extends PermissionRequestRole {
+  active: boolean;
+  left_organism: boolean;
 }
 
 export interface PermissionRequestTaxon {
@@ -58,12 +65,12 @@ export interface PermissionRequestCustomArea {
   file_name: string | null;
 }
 
-export enum PermissionRequestScope {
+export enum PermissionRequestBeneficiaryType {
   USER = 'USER',
   ORGANISM = 'ORGANISM',
 }
 
-export const DEFAULT_SCOPE = PermissionRequestScope.USER;
+export const DEFAULT_BENEFICIARY_TYPE = PermissionRequestBeneficiaryType.USER;
 
 export interface Cruved {
   C: boolean;

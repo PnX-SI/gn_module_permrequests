@@ -4,7 +4,7 @@ import sqlalchemy as sa
 from flask import g
 from geonature.core.gn_permissions.models import Permission
 from geonature.utils.env import DB
-from pypnusershub.db.models import User
+from pypnusershub.db.models import Organisme, User
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.hybrid import hybrid_property
 from utils_flask_sqla.models import qfilter
@@ -12,8 +12,9 @@ from utils_flask_sqla.models import qfilter
 from . import MODULE_CODE
 
 SCHEMA_NAME = f"pr_{MODULE_CODE.lower()}"
-SCOPE_USER = "USER"
-SCOPE_ORGANISM = "ORGANISM"
+BENEFICIARY_TYPE_USER = "USER"
+BENEFICIARY_TYPE_ORGANISM = "ORGANISM"
+BENEFICIARY_TYPES = {BENEFICIARY_TYPE_USER, BENEFICIARY_TYPE_ORGANISM}
 
 
 class CustomArea(DB.Model):
@@ -82,6 +83,11 @@ class PermissionRequest(DB.Model):
         nullable=True,
     )
     validation_description = DB.Column(DB.Text, nullable=True)
+    id_organism = DB.Column(
+        DB.Integer,
+        DB.ForeignKey("utilisateurs.bib_organismes.id_organisme", ondelete="SET NULL"),
+        nullable=True,
+    )
     validation_date = DB.Column(DB.DateTime, nullable=True)
     description = DB.Column(DB.Text, nullable=True)
     additional_data = DB.Column(JSONB, nullable=True)
@@ -96,6 +102,7 @@ class PermissionRequest(DB.Model):
         foreign_keys=[id_validator],
         lazy="joined",
     )
+    organism = DB.relationship(Organisme, lazy="joined")
     permissions = DB.relationship(
         Permission,
         secondary=cor_request_permission,
@@ -260,26 +267,12 @@ class PermissionRequest(DB.Model):
         )
 
     @property
-    def scope(self):
-        scope = None
-        ref = self._ref_permission
-        if ref is None or ref.id_role is None or self.id_author is None:
-            scope = None
-        elif ref.id_role == self.id_author:
-            scope = SCOPE_USER
-        else:
-            role = ref.role
-            author = self.author
-            if (
-                role is not None
-                and role.groupe
-                and author is not None
-                and author.id_organisme is not None
-                and role.id_organisme == author.id_organisme
-            ):
-                scope = SCOPE_ORGANISM
-
-        return scope
+    def beneficiary_type(self):
+        if not self.permissions or self.id_author is None:
+            return None
+        if all(p.id_role == self.id_author for p in self.permissions):
+            return BENEFICIARY_TYPE_USER
+        return BENEFICIARY_TYPE_ORGANISM
 
     @hybrid_property
     def sensitivity_filter(self):

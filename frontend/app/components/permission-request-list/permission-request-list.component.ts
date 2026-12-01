@@ -18,9 +18,9 @@ import { I18nService } from '@geonature/shared/translate/i18n-service';
 import { DEFAULT_PAGINATION, PaginationItem } from '../../models/paginationItem';
 import { SORT_ORDER, SortItem } from '../../models/sortItem';
 import {
-  DEFAULT_SCOPE,
+  DEFAULT_BENEFICIARY_TYPE,
   PermissionRequest,
-  PermissionRequestScope,
+  PermissionRequestBeneficiaryType,
 } from '../../models/permissionRequest';
 import {
   PermissionRequestListResponse,
@@ -33,7 +33,7 @@ import { ConfigService } from '@geonature/services/config.service';
 
 type FiltersFormValue = {
   status: string[] | null;
-  scope: PermissionRequestScope[] | null;
+  beneficiary_type: PermissionRequestBeneficiaryType[] | null;
   sensitivity_filter: string[] | null;
   my_validations: boolean;
 };
@@ -59,15 +59,14 @@ export class PermissionRequestListComponent implements OnInit, OnDestroy {
   readonly PROP_DESCRIPTION = 'description';
   readonly PROP_CREATED_ON = 'created_on';
   readonly PROP_EXPIRATION_DATE = 'expiration_date';
-  readonly PROP_SCOPE = 'scope';
+  readonly PROP_BENEFICIARY_TYPE = 'beneficiary_type';
   readonly PROP_SENSITIVITY_FILTER = 'sensitivity_filter';
   readonly PROP_TAXA = 'taxa';
   readonly PROP_AREAS = 'areas';
   readonly PROP_VALIDATOR = 'validator.nom_complet';
   readonly PROP_VALIDATION_DESCRIPTION = 'validation_description';
   readonly PROP_STATUS = 'status';
-  readonly PermissionRequestScope = PermissionRequestScope;
-  readonly scopeFilterDefaultValue: PermissionRequestScope;
+  readonly PermissionRequestBeneficiaryType = PermissionRequestBeneficiaryType;
   readonly shouldDisplaySensitivityFilter: boolean;
 
   pagination: PaginationItem = DEFAULT_PAGINATION;
@@ -81,12 +80,6 @@ export class PermissionRequestListComponent implements OnInit, OnDestroy {
   canValidatePermissionRequest = false;
 
   private _destroy$ = new Subject<void>();
-
-  // TODO: remove this and use i18n
-  readonly scopeLabels: Record<PermissionRequestScope, string> = {
-    [PermissionRequestScope.USER]: 'Utilisateur',
-    [PermissionRequestScope.ORGANISM]: 'Organisme',
-  };
 
   statusOptions = [
     { value: STATUS.PENDING },
@@ -106,16 +99,16 @@ export class PermissionRequestListComponent implements OnInit, OnDestroy {
     },
   ];
 
-  scopeOptions = [
-    { value: PermissionRequestScope.USER },
-    { value: PermissionRequestScope.ORGANISM },
+  beneficiaryTypeOptions = [
+    { value: PermissionRequestBeneficiaryType.USER },
+    { value: PermissionRequestBeneficiaryType.ORGANISM },
   ];
 
   sensitivityOptions = [{ value: 'TRUE' }, { value: 'FALSE' }];
 
   filtersForm = new FormGroup({
     status: new FormControl<string[] | null>([]),
-    scope: new FormControl<PermissionRequestScope[] | null>([]),
+    beneficiary_type: new FormControl<PermissionRequestBeneficiaryType[] | null>([]),
     sensitivity_filter: new FormControl<string[] | null>([]),
     my_validations: new FormControl<boolean>(false),
   });
@@ -129,7 +122,6 @@ export class PermissionRequestListComponent implements OnInit, OnDestroy {
     private _configService: ConfigService
   ) {
     const moduleConfig = this._configService.PERMREQUESTS ?? {};
-    this.scopeFilterDefaultValue = moduleConfig.SCOPE_FILTER.DEFAULT_VALUE ?? DEFAULT_SCOPE;
     this.shouldDisplaySensitivityFilter = !!moduleConfig.SENSITIVITY_FILTER.DISPLAY_ENABLED;
 
     this._i18nService.initializeModuleTranslateService(this._translateService);
@@ -163,11 +155,14 @@ export class PermissionRequestListComponent implements OnInit, OnDestroy {
     return new Date(date).toLocaleDateString();
   }
 
-  renderScope(scope: PermissionRequestScope | null): string {
-    if (!scope) {
-      return this.scopeLabels[this.scopeFilterDefaultValue];
-    }
-    return this.scopeLabels[scope] ?? scope;
+  renderBeneficiaryType(
+    type: PermissionRequestBeneficiaryType | null,
+    organism: string | null
+  ): string {
+    if (type === PermissionRequestBeneficiaryType.ORGANISM && organism) return organism;
+    return this._translateService.instant(
+      `Permrequests.Enums.BeneficiaryType.${type ?? DEFAULT_BENEFICIARY_TYPE}`
+    );
   }
 
   onChangePage(event: any) {
@@ -207,9 +202,9 @@ export class PermissionRequestListComponent implements OnInit, OnDestroy {
       params = params.append('status', value);
     });
 
-    const scopeFilters = new Set(filters.scope ?? []);
-    scopeFilters.forEach((value) => {
-      params = params.append('scope', value);
+    const beneficiaryTypeFilters = new Set(filters.beneficiary_type ?? []);
+    beneficiaryTypeFilters.forEach((value) => {
+      params = params.append('beneficiary_type', value);
     });
 
     const sensitivityFilters = new Set(filters.sensitivity_filter ?? []);

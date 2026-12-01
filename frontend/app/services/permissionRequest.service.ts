@@ -2,7 +2,11 @@ import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { ConfigService } from '@geonature/services/config.service';
-import { PermissionRequest, PermissionRequestScope } from '../models/permissionRequest';
+import {
+  PermissionRequest,
+  PermissionRequestRole,
+  PermissionRequestBeneficiaryType,
+} from '../models/permissionRequest';
 import { ModuleService } from '@geonature/services/module.service';
 
 export interface PermissionRequestListResponse {
@@ -22,12 +26,17 @@ export interface CustomAreaPayload {
 export interface PermissionRequestPayload {
   description: string | null;
   expiration_date: string;
-  scope: PermissionRequestScope;
+  beneficiary_type: PermissionRequestBeneficiaryType;
   sensitivity_filter?: boolean;
   taxa: number[];
   areas: number[];
   custom_area?: CustomAreaPayload | null;
   additional_data?: object | null;
+}
+
+export interface OrganismMembers {
+  organism_name: string | null;
+  members: PermissionRequestRole[];
 }
 
 export interface ValidatedPayload {
@@ -53,6 +62,12 @@ export class PermissionRequestService {
   getPermissionRequest(id_permission_request: number): Observable<PermissionRequestResponse> {
     return this._http.get<PermissionRequestResponse>(
       `${this._config.API_ENDPOINT}/${this._moduleService.currentModule.module_url}/${id_permission_request}`
+    );
+  }
+
+  getOrganismMembers(): Observable<OrganismMembers> {
+    return this._http.get<OrganismMembers>(
+      `${this._config.API_ENDPOINT}/${this._moduleService.currentModule.module_url}/organism-members`
     );
   }
 

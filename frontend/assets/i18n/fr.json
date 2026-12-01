@@ -17,9 +17,9 @@
             "Validate": "J'accepte les termes de cette convention"
         },
         "Enums": {
-            "Scope" : {
+            "BeneficiaryType" : {
                 "ORGANISM": "Organisme",
-                "USER": "Utilisateur"
+                "USER": "Auteur seul"
             },
             "Sensitivity": {
                 "TRUE": "Oui",
@@ -52,13 +52,17 @@
                 "Required": "Vous devez accepter les conditions d'utilisations pour soumettre la demande."
             },
             "Beneficiary": {
-                "Title": "Bénéficiaire",
-                "Subtitle": "Auteur et portée de la demande.",
+                "Title": "Bénéficiaire(s)",
+                "Subtitle": "Auteur et bénéficiaires de la demande.",
                 "Author": "Auteur",
-                "Scope": {
-                    "Label": "Portée",
-                    "Organism": "Mon organisme",
-                    "Required": "La portée est obligatoire.",
+                "Beneficiaries": "Bénéficiaire(s)",
+                "MembersCount": "{{count}} membres",
+                "Inactive": "compte désactivé",
+                "LeftOrganism": "n'est plus membre de l'organisme",
+                "BeneficiaryType": {
+                    "Label": "Pour qui faites-vous cette demande ?",
+                    "Organism": "Les {{count}} membres de {{organism}}",
+                    "Required": "Ce choix est obligatoire.",
                     "User": "Moi uniquement"
                 }
             },
@@ -128,7 +132,7 @@
                 "CreationDate": "Créée le",
                 "ExpirationDate": "Expire le",
                 "Id": "ID",
-                "Scope": "Portée",
+                "BeneficiaryType": "Bénéficiaire(s)",
                 "Sensitivity": "Floutage",
                 "Status": "Statut",
                 "Taxa": "Groupe(s) Taxonomique(s)",
@@ -140,7 +144,7 @@
             "Filters": {
                 "Labels": {
                     "MyValidations": "Mes validations",
-                    "Scope": "Portée",
+                    "BeneficiaryType": "Bénéficiaire(s)",
                     "Sensitivity": "Floutage",
                     "Status": "Statut"
                 }
