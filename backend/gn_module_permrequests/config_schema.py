@@ -20,13 +20,9 @@ class SensitivityFilterConfigSchema(Schema):
     DEFAULT_VALUE = fields.Boolean(load_default=False)
 
 
-class ScopeFilterConfigSchema(Schema):
-    DISPLAY_ENABLED = fields.Boolean(load_default=False)
-    ALLOWED_VALUES = fields.List(
-        fields.String(),
-        load_default=["USER", "ORGANISM"],
-    )
-    DEFAULT_VALUE = fields.String(load_default="USER")
+class OrganismRequestsConfigSchema(Schema):
+    ENABLED = fields.Boolean(load_default=False)
+    EXCLUDED_UUIDS = fields.List(fields.UUID(), load_default=[])
 
 
 class TaxaFilterConfigSchema(Schema):
@@ -60,9 +56,9 @@ class PermrequestsConfigSchema(Schema):
             {"module": "SYNTHESE", "action": "E"},
         ],
     )
-    SCOPE_FILTER = fields.Nested(
-        ScopeFilterConfigSchema,
-        load_default=ScopeFilterConfigSchema().load({}),
+    ORGANISM_REQUESTS = fields.Nested(
+        OrganismRequestsConfigSchema,
+        load_default=OrganismRequestsConfigSchema().load({}),
     )
     SENSITIVITY_FILTER = fields.Nested(
         SensitivityFilterConfigSchema,

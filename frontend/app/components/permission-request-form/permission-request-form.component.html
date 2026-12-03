@@ -28,36 +28,47 @@
 
             <div
               class="Field"
-              *ngIf="shouldDisplayScopeFilter"
+              *ngIf="organismRequestsEnabled && canRequestForOrganism"
             >
               <div class="Field__label">
-                {{ 'Permrequests.Form.Beneficiary.Scope.Label' | translate }}
+                {{ 'Permrequests.Form.Beneficiary.BeneficiaryType.Label' | translate }}
                 <span class="Field__required">*</span>
               </div>
               <div class="Field__radio">
                 <label>
                   <input
                     type="radio"
-                    formControlName="scope"
-                    [value]="PermissionRequestScope.USER"
+                    formControlName="beneficiary_type"
+                    [value]="PermissionRequestBeneficiaryType.USER"
                   />
-                  {{ 'Permrequests.Form.Beneficiary.Scope.User' | translate }}
+                  {{ 'Permrequests.Form.Beneficiary.BeneficiaryType.User' | translate }}
                 </label>
                 <label>
                   <input
                     type="radio"
-                    formControlName="scope"
-                    [value]="PermissionRequestScope.ORGANISM"
+                    formControlName="beneficiary_type"
+                    [value]="PermissionRequestBeneficiaryType.ORGANISM"
                   />
-                  {{ 'Permrequests.Form.Beneficiary.Scope.Organism' | translate }}
+                  {{
+                    'Permrequests.Form.Beneficiary.BeneficiaryType.Organism'
+                      | translate: { organism: organismName, count: organismMembers.length }
+                  }}
                 </label>
               </div>
               <div
                 class="Field__error"
-                *ngIf="scopeControl?.hasError('required') && scopeControl?.touched"
+                *ngIf="
+                  beneficiaryTypeControl?.hasError('required') && beneficiaryTypeControl?.touched
+                "
               >
-                {{ 'Permrequests.Form.Beneficiary.Scope.Required' | translate }}
+                {{ 'Permrequests.Form.Beneficiary.BeneficiaryType.Required' | translate }}
               </div>
+              <ul
+                class="Field__members"
+                *ngIf="beneficiaryTypeControl?.value === PermissionRequestBeneficiaryType.ORGANISM"
+              >
+                <li *ngFor="let member of organismMembers">{{ member.nom_complet }}</li>
+              </ul>
             </div>
           </mat-card-content>
         </mat-card>

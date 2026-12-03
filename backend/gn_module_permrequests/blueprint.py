@@ -10,7 +10,7 @@ from geonature.core.gn_permissions.decorators import login_required
 from geonature.core.gn_permissions.models import PermAction, Permission, PermObject
 from geonature.core.notifications.utils import dispatch_notifications
 from geonature.utils.env import db
-from pypnusershub.db.models import User
+from pypnusershub.db.models import Organisme, User
 from ref_geo.models import LAreas
 from sqlalchemy import asc, case, desc, select
 from sqlalchemy.orm import aliased
@@ -18,9 +18,15 @@ from utils_flask_sqla.response import json_resp
 from werkzeug.exceptions import BadRequest, Forbidden, InternalServerError, NotFound
 
 from . import MODULE_CODE
-from .models import SCOPE_ORGANISM, SCOPE_USER, CustomArea, PermissionRequest
+from .models import (
+    BENEFICIARY_TYPE_ORGANISM,
+    BENEFICIARY_TYPE_USER,
+    BENEFICIARY_TYPES,
+    CustomArea,
+    PermissionRequest,
+)
 from .notifications_utils import PermissionRequestCodes
-from .schemas import PermissionRequestSchema
+from .schemas import PermissionRequestSchema, PermissionRequestUserSchema
 from .status_utils import Status, status_filter_expression, status_order_case
 
 blueprint = Blueprint("permission_request", __name__, cli_group="permission_request")
@@ -33,33 +39,84 @@ class SortOrder(Enum):
     DESC = "desc"
 
 
-def _normalize_scope(value):
+def _normalize_beneficiary_type(value):
     if isinstance(value, str):
         return value.strip().upper()
     return None
 
 
-def _resolve_permission_role(scope_value, *, author_role_id, author_organism_id):
-    if scope_value == SCOPE_USER:
-        if author_role_id is None:
-            raise InternalServerError("Author role is missing.")
-        return author_role_id
+def _validate_beneficiary_type(value, current: str | None = None) -> str:
+    beneficiary_type = _normalize_beneficiary_type(value)
+    if beneficiary_type not in BENEFICIARY_TYPES:
+        raise BadRequest(f"Unsupported beneficiary_type value '{value}'.")
+    enabled = current_app.config[MODULE_CODE]["ORGANISM_REQUESTS"]["ENABLED"]
+    # an organism request stays editable once the choice is disabled
+    if (
+        beneficiary_type == BENEFICIARY_TYPE_ORGANISM
+        and not enabled
+        and current != BENEFICIARY_TYPE_ORGANISM
+    ):
+        raise BadRequest("Requests for organism members are disabled.")
+    return beneficiary_type
 
-    if scope_value == SCOPE_ORGANISM:
-        if author_organism_id is None:
-            raise BadRequest("Author is not associated with any organism.")
-        group_role_id = db.session.scalar(
-            select(User.id_role)
-            .where(User.groupe.is_(True), User.id_organisme == author_organism_id)
-            .limit(1)
+
+def _organism_members(author: User) -> list[User]:
+    if author.id_organisme is None:
+        return []
+    organism = db.session.get(Organisme, author.id_organisme)
+    excluded = current_app.config[MODULE_CODE]["ORGANISM_REQUESTS"]["EXCLUDED_UUIDS"]
+    if organism.uuid_organisme in excluded:
+        return []
+    return db.session.scalars(
+        select(User)
+        .where(
+            User.groupe.is_(False),
+            User.active.is_(True),
+            User.id_organisme == author.id_organisme,
         )
-        if group_role_id is None:
-            raise BadRequest(
-                "No group role found for the author's organism to assign the permission."
-            )
-        return group_role_id
+        .order_by(User.nom_role, User.prenom_role)
+    ).all()
 
-    raise BadRequest(f"Unsupported scope value '{scope_value}'.")
+
+def _resolve_beneficiary_ids(beneficiary_type: str, author: User) -> list[int]:
+    if beneficiary_type == BENEFICIARY_TYPE_USER:
+        return [author.id_role]
+
+    if beneficiary_type == BENEFICIARY_TYPE_ORGANISM:
+        member_ids = [member.id_role for member in _organism_members(author)]
+        if not set(member_ids) - {author.id_role}:
+            raise BadRequest("The author's organism is excluded or has no other active member.")
+        return member_ids
+
+    raise BadRequest(f"Unsupported beneficiary_type value '{beneficiary_type}'.")
+
+
+def _set_beneficiaries(permission_request: PermissionRequest, role_ids: list[int]) -> None:
+    ref = permission_request._ref_permission
+    perm_keys = sorted(
+        {(p.id_action, p.id_module, p.id_object) for p in permission_request.permissions}
+    )
+    permission_request.permissions = [
+        Permission(
+            id_role=id_role,
+            id_action=id_action,
+            id_module=id_module,
+            id_object=id_object,
+            scope_value=None,
+            sensitivity_filter=ref.sensitivity_filter,
+            created_on=ref.created_on,
+            expire_on=ref.expire_on,
+            taxons_filter=list(ref.taxons_filter),
+            areas_filter=list(ref.areas_filter),
+        )
+        for id_role in role_ids
+        for id_action, id_module, id_object in perm_keys
+    ]
+    db.session.flush()
+    # server_default sets validated to true on insert
+    for p in permission_request.permissions:
+        if p.validated is not None:
+            p.validated = None
 
 
 def _parse_boolean_param(value, field_name):
@@ -445,7 +502,7 @@ def list_permission_requests(scope):
         "validator.nom_complet": User.nom_complet,
         "status": status_order_column,
         "sensitivity_filter": PermissionRequest.sensitivity_filter,
-        "scope": None,
+        "beneficiary_type": None,
     }
     status_filters = []
     for status_value in request.args.getlist("status"):
@@ -454,17 +511,12 @@ def list_permission_requests(scope):
         except ValueError as exc:
             raise BadRequest(f"Unsupported status value '{status_value}'.") from exc
 
-    module_config = current_app.config[MODULE_CODE]
-    allowed_scopes = {
-        scope.strip().upper()
-        for scope in module_config.get("SCOPE_FILTER", {}).get("ALLOWED_VALUES", [])
-    }
-    scope_filters = []
-    for scope_value in request.args.getlist("scope"):
-        normalized_scope = _normalize_scope(scope_value)
-        if normalized_scope not in allowed_scopes:
-            raise BadRequest(f"Unsupported scope value '{scope_value}'.")
-        scope_filters.append(normalized_scope)
+    type_filters = []
+    for beneficiary_type in request.args.getlist("beneficiary_type"):
+        normalized_type = _normalize_beneficiary_type(beneficiary_type)
+        if normalized_type not in BENEFICIARY_TYPES:
+            raise BadRequest(f"Unsupported beneficiary_type value '{beneficiary_type}'.")
+        type_filters.append(normalized_type)
 
     validated_filters = []
     for validated_value in request.args.getlist("validated"):
@@ -482,43 +534,19 @@ def list_permission_requests(scope):
             sensitivity_filters.append(parsed)
 
     permission_alias = None
-    author_alias = None
-    permission_role_alias = None
 
-    needs_permission_join = (
-        orderby == "scope"
-        or bool(scope_filters)
-        or bool(validated_filters)
-        or bool(sensitivity_filters)
-    )
+    needs_permission_join = bool(validated_filters) or bool(sensitivity_filters)
 
     if needs_permission_join:
         permission_alias = aliased(Permission)
         query = query.outerjoin(permission_alias, PermissionRequest.permissions)
 
-    needs_scope_join = orderby == "scope" or bool(scope_filters)
-    if needs_scope_join:
-        author_alias = aliased(User)
-        permission_role_alias = aliased(User)
-        query = query.outerjoin(author_alias, PermissionRequest.author.of_type(author_alias))
-        query = query.outerjoin(
-            permission_role_alias, permission_alias.role.of_type(permission_role_alias)
-        )
+    organism_type = PermissionRequest.permissions.any(
+        Permission.id_role != PermissionRequest.id_author
+    )
 
-    if orderby == "scope":
-        order_column = case(
-            (permission_alias.id_role == PermissionRequest.id_author, 0),
-            (
-                sa.and_(
-                    permission_role_alias.groupe.is_(True),
-                    permission_role_alias.id_organisme.isnot(None),
-                    author_alias.id_organisme.isnot(None),
-                    permission_role_alias.id_organisme == author_alias.id_organisme,
-                ),
-                1,
-            ),
-            else_=2,
-        )
+    if orderby == "beneficiary_type":
+        order_column = case((organism_type, 1), else_=0)
     else:
         order_column = orderable_columns.get(orderby)
         if order_column is None:
@@ -544,7 +572,7 @@ def list_permission_requests(scope):
             else desc(PermissionRequest.expiration_date)
         )
         order_by_clauses.append(secondary)
-    elif orderby == "scope":
+    elif orderby == "beneficiary_type":
         secondary = (
             asc(PermissionRequest.id_permission_request)
             if sort == SortOrder.ASC
@@ -565,23 +593,14 @@ def list_permission_requests(scope):
         ]
         query = query.where(sa.or_(*status_clauses))
 
-    if scope_filters and needs_scope_join:
-        scope_clauses = []
-        scope_set = set(scope_filters)
-        if SCOPE_USER in scope_set:
-            scope_clauses.append(permission_alias.id_role == PermissionRequest.id_author)
-        if SCOPE_ORGANISM in scope_set:
-            scope_clauses.append(
-                sa.and_(
-                    permission_alias.id_role.isnot(None),
-                    permission_role_alias.groupe.is_(True),
-                    permission_role_alias.id_organisme.isnot(None),
-                    author_alias.id_organisme.isnot(None),
-                    permission_role_alias.id_organisme == author_alias.id_organisme,
-                )
-            )
-        if scope_clauses:
-            query = query.where(sa.or_(*scope_clauses))
+    if type_filters:
+        type_clauses = []
+        type_set = set(type_filters)
+        if BENEFICIARY_TYPE_USER in type_set:
+            type_clauses.append(~organism_type)
+        if BENEFICIARY_TYPE_ORGANISM in type_set:
+            type_clauses.append(organism_type)
+        query = query.where(sa.or_(*type_clauses))
 
     if sensitivity_filters:
         sensitivity_set = set(sensitivity_filters)
@@ -631,6 +650,19 @@ def list_permission_requests(scope):
         "total": pagination.total,
         "page": pagination.page,
         "per_page": pagination.per_page,
+    }
+
+
+@blueprint.route("/organism-members", methods=["GET"])
+@login_required
+@permissions.check_cruved_scope("C", module_code=MODULE_CODE)
+@json_resp
+def organism_members():
+    members = _organism_members(g.current_user)
+    organism = db.session.get(Organisme, g.current_user.id_organisme) if members else None
+    return {
+        "organism_name": organism and organism.nom_organisme,
+        "members": PermissionRequestUserSchema(many=True).dump(members),
     }
 
 
@@ -688,7 +720,7 @@ def create_permission_request():
         "taxa",
         "areas",
         "sensitivity_filter",
-        "scope",
+        "beneficiary_type",
         "custom_area",
         "additional_data",
     }
@@ -714,14 +746,9 @@ def create_permission_request():
     if additional_data_value is not None and not isinstance(additional_data_value, dict):
         raise BadRequest("additional_data must be a JSON object or null.")
 
-    scope_value = _normalize_scope(payload.get("scope", SCOPE_USER))
-    if scope_value is None:
-        raise BadRequest("scope must be provided as a string.")
-    allowed_scopes = (
-        current_app.config[MODULE_CODE].get("SCOPE_FILTER", {}).get("ALLOWED_VALUES", [])
+    beneficiary_type = _validate_beneficiary_type(
+        payload.get("beneficiary_type", BENEFICIARY_TYPE_USER)
     )
-    if scope_value not in allowed_scopes:
-        raise BadRequest(f"Unsupported scope value '{scope_value}'.")
 
     taxa_ids = payload.get("taxa", [])
     if not isinstance(taxa_ids, list):
@@ -792,13 +819,7 @@ def create_permission_request():
     if current_user is None or not hasattr(current_user, "id_role"):
         raise Forbidden("Current user context is missing.")
 
-    author_role_id = current_user.id_role
-    author_organism_id = current_user.id_organisme
-    permission_role_id = _resolve_permission_role(
-        scope_value,
-        author_role_id=author_role_id,
-        author_organism_id=author_organism_id,
-    )
+    beneficiary_ids = _resolve_beneficiary_ids(beneficiary_type, current_user)
 
     object_id = db.session.scalars(
         select(PermObject.id_object).where(PermObject.code_object == "ALL")
@@ -857,6 +878,9 @@ def create_permission_request():
 
     permission_request = PermissionRequest(
         id_author=current_user.id_role,
+        id_organism=current_user.id_organisme
+        if beneficiary_type == BENEFICIARY_TYPE_ORGANISM
+        else None,
         id_validator=None,
         description=description_value,
         additional_data=additional_data_value,
@@ -864,21 +888,22 @@ def create_permission_request():
     if custom_area is not None:
         permission_request.custom_area = custom_area
 
-    for perm_def in permissions_to_create:
-        perm = Permission(
-            id_role=permission_role_id,
-            id_action=_get_action_id(perm_def["action"]),
-            id_module=_get_module_id(perm_def["module"]),
-            id_object=object_id,
-            scope_value=None,
-            sensitivity_filter=sensitivity_filter_value,
-            created_on=created_on_value,
-            expire_on=expire_on_value,
-            validated=None,
-        )
-        perm.taxons_filter = list(taxa_list)
-        perm.areas_filter = list(areas_list)
-        permission_request.permissions.append(perm)
+    for beneficiary_id in beneficiary_ids:
+        for perm_def in permissions_to_create:
+            perm = Permission(
+                id_role=beneficiary_id,
+                id_action=_get_action_id(perm_def["action"]),
+                id_module=_get_module_id(perm_def["module"]),
+                id_object=object_id,
+                scope_value=None,
+                sensitivity_filter=sensitivity_filter_value,
+                created_on=created_on_value,
+                expire_on=expire_on_value,
+                validated=None,
+            )
+            perm.taxons_filter = list(taxa_list)
+            perm.areas_filter = list(areas_list)
+            permission_request.permissions.append(perm)
 
     db.session.add(permission_request)
 
@@ -932,7 +957,7 @@ def update_permission_request(scope, id_permission_request):
         "taxa",
         "areas",
         "sensitivity_filter",
-        "scope",
+        "beneficiary_type",
         "custom_area",
         "additional_data",
     }
@@ -981,24 +1006,18 @@ def update_permission_request(scope, id_permission_request):
         if permission_request.created_on > permission_request.expiration_date:
             raise BadRequest("created_on must be before or equal to expiration_date.")
 
-    if "scope" in payload:
-        raw_scope = payload.get("scope")
-        if not isinstance(raw_scope, str):
-            raise BadRequest("scope must be provided as a string.")
-        scope_value = _normalize_scope(raw_scope)
-        allowed_scopes = (
-            current_app.config[MODULE_CODE].get("SCOPE_FILTER", {}).get("ALLOWED_VALUES", [])
+    if "beneficiary_type" in payload:
+        beneficiary_type = _validate_beneficiary_type(
+            payload.get("beneficiary_type"), permission_request.beneficiary_type
         )
-        if scope_value is None or scope_value not in allowed_scopes:
-            raise BadRequest(f"Unsupported scope value '{raw_scope}'.")
-        author = permission_request.author
-        new_role_id = _resolve_permission_role(
-            scope_value,
-            author_role_id=author.id_role,
-            author_organism_id=author.id_organisme,
+        role_ids = _resolve_beneficiary_ids(beneficiary_type, permission_request.author)
+        permission_request.id_organism = (
+            permission_request.author.id_organisme
+            if beneficiary_type == BENEFICIARY_TYPE_ORGANISM
+            else None
         )
-        for p in permission_request.permissions:
-            p.id_role = new_role_id
+        if set(role_ids) != {p.id_role for p in permission_request.permissions}:
+            _set_beneficiaries(permission_request, role_ids)
 
     if "sensitivity_filter" in payload:
         sensitivity_value = payload.get("sensitivity_filter")

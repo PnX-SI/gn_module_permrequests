@@ -109,14 +109,12 @@ action = "R"
 module = "SYNTHESE"
 action = "E"
 
-[SCOPE_FILTER]
-# Enable the display of the scope filter in the permission request form.
-DISPLAY_ENABLED = true
-# List of allowed scope values checked by web services. Possible values are "USER" and "ORGANISM".
-# Do not modifiy the value unless you know what you are doing and have adapted the code to handle the new values.
-# ALLOWED_VALUES = ["USER", "ORGANISM"]
-# Default value of the scope filter. By default set to "USER".
-DEFAULT_VALUE = "USER"
+[ORGANISM_REQUESTS]
+# Offer requests for the author's organism members; when disabled, the server refuses them too.
+ENABLED = true
+# UUIDs (utilisateurs.bib_organismes.uuid_organisme) of organisms whose members can only
+# request for themselves, e.g. the default "Autre" or "ALL" organisms.
+# EXCLUDED_UUIDS = []
 
 [SENSITIVITY_FILTER]
 # Enable the display of the sensitive data filter in the permission request form.

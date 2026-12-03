@@ -8,10 +8,12 @@ from apptax.taxonomie.models import Taxref
 from geonature.core.gn_commons.models import TModules
 from geonature.core.gn_permissions.models import PermAction, Permission, PermObject
 from geonature.utils.env import db
+from pypnusershub.db.models import User
 from pypnusershub.tests.utils import logged_user
 from ref_geo.models import BibAreasTypes, LAreas
 from sqlalchemy import select
 
+from gn_module_permrequests import MODULE_CODE
 from gn_module_permrequests.models import PermissionRequest
 
 
@@ -416,3 +418,128 @@ def test_geometries_from_geojson_keeps_all_features():
     assert len(_geometries_from_geojson(collection)) == 3
     assert _geometries_from_geojson({"type": "Feature", "geometry": polygon}) == [polygon]
     assert _geometries_from_geojson({"type": "FeatureCollection", "features": []}) == []
+
+
+@pytest.fixture
+def organism_choice_enabled(app, monkeypatch):
+    monkeypatch.setitem(app.config[MODULE_CODE]["ORGANISM_REQUESTS"], "ENABLED", True)
+
+
+@pytest.fixture
+def organism_members(users, organism_choice_enabled):
+    """Active users of admin_user's organism, plus an inactive user and a group to be ignored."""
+    id_organisme = users["admin_user"].id_organisme
+    with db.session.begin_nested():
+        db.session.add(
+            User(
+                groupe=False, active=False, identifiant="inactive_member", id_organisme=id_organisme
+            )
+        )
+        db.session.add(
+            User(groupe=True, active=True, nom_role="Groupe organisme", id_organisme=id_organisme)
+        )
+    return set(
+        db.session.scalars(
+            select(User.id_role).where(
+                User.groupe.is_(False), User.active.is_(True), User.id_organisme == id_organisme
+            )
+        ).all()
+    )
+
+
+def _organism_payload(taxon_ids, area_ids, beneficiary_type="ORGANISM"):
+    return {
+        "expiration_date": (date.today() + timedelta(days=30)).isoformat(),
+        "taxa": taxon_ids[:1],
+        "areas": area_ids[:1],
+        "beneficiary_type": beneficiary_type,
+    }
+
+
+def test_create_organism_request_targets_active_members(
+    client, users, organism_members, taxon_ids, area_ids
+):
+    with logged_user(client, users["admin_user"]):
+        response = client.post("/permrequests/", json=_organism_payload(taxon_ids, area_ids))
+
+    assert response.status_code == 201, response.get_json()
+    data = response.get_json()
+    assert data["beneficiary_type"] == "ORGANISM"
+    assert data["organism_name"] == users["admin_user"].organisme.nom_organisme
+    assert len(data["beneficiaries"]) == len(organism_members)
+    with logged_user(client, users["admin_user"]):
+        members = client.get("/permrequests/organism-members").get_json()
+    assert members["organism_name"] == data["organism_name"]
+    assert len(members["members"]) == len(organism_members)
+    created = db.session.get(PermissionRequest, data["id_permission_request"])
+    assert {p.id_role for p in created.permissions} == organism_members
+    assert all(p.validated is None for p in created.permissions)
+
+    with logged_user(client, users["admin_user"]):
+        response = client.get("/permrequests/", query_string={"beneficiary_type": "ORGANISM"})
+    ids = [item["id_permission_request"] for item in response.get_json()["items"]]
+    assert data["id_permission_request"] in ids
+
+    users["associate_user"].active = False
+    users["self_user"].id_organisme = None
+    db.session.flush()
+    with logged_user(client, users["admin_user"]):
+        response = client.get(f"/permrequests/{data['id_permission_request']}")
+    flags = {b["nom_complet"]: b for b in response.get_json()["beneficiaries"]}
+    assert flags[users["associate_user"].nom_complet]["active"] is False
+    assert flags[users["self_user"].nom_complet]["left_organism"] is True
+    assert flags[users["admin_user"].nom_complet]["left_organism"] is False
+
+
+def test_create_organism_request_rejects_disabled_choice(client, users, taxon_ids, area_ids):
+    with logged_user(client, users["admin_user"]):
+        response = client.post("/permrequests/", json=_organism_payload(taxon_ids, area_ids))
+
+    assert response.status_code == 400
+
+
+def test_create_organism_request_rejects_excluded_organism(
+    app, client, users, monkeypatch, organism_choice_enabled, taxon_ids, area_ids
+):
+    admin = users["admin_user"]
+    monkeypatch.setitem(
+        app.config[MODULE_CODE]["ORGANISM_REQUESTS"],
+        "EXCLUDED_UUIDS",
+        [admin.organisme.uuid_organisme],
+    )
+
+    with logged_user(client, admin):
+        members = client.get("/permrequests/organism-members")
+        response = client.post("/permrequests/", json=_organism_payload(taxon_ids, area_ids))
+
+    assert members.status_code == 200
+    assert members.get_json() == {"organism_name": None, "members": []}
+    assert response.status_code == 400
+
+
+def test_update_beneficiary_type_switches_beneficiaries(
+    client, users, organism_members, taxon_ids, area_ids
+):
+    admin = users["admin_user"]
+    created = create_permission_request(
+        admin, description="Beneficiary type switch", taxa_ids=taxon_ids[:1], areas_ids=area_ids[:1]
+    )
+
+    with logged_user(client, admin):
+        response = client.patch(
+            f"/permrequests/{created.id_permission_request}", json={"beneficiary_type": "ORGANISM"}
+        )
+    assert response.status_code == 200
+    assert response.get_json()["beneficiary_type"] == "ORGANISM"
+    reloaded = db.session.get(PermissionRequest, created.id_permission_request)
+    assert {p.id_role for p in reloaded.permissions} == organism_members
+    assert all(p.taxons_filter and p.areas_filter for p in reloaded.permissions)
+
+    with logged_user(client, admin):
+        response = client.patch(
+            f"/permrequests/{created.id_permission_request}", json={"beneficiary_type": "USER"}
+        )
+    assert response.get_json()["beneficiary_type"] == "USER"
+    assert response.get_json()["organism_name"] is None
+    reloaded = db.session.get(PermissionRequest, created.id_permission_request)
+    assert {p.id_role for p in reloaded.permissions} == {admin.id_role}

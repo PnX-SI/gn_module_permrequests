@@ -72,12 +72,12 @@
 
         <ng-select
           class="FiltersForm__Filter"
-          id="filter-scope"
-          [items]="scopeOptions"
+          id="filter-beneficiary_type"
+          [items]="beneficiaryTypeOptions"
           bindValue="value"
           [clearable]="true"
-          placeholder="{{ 'Permrequests.List.Filters.Labels.Scope' | translate }}"
-          formControlName="scope"
+          placeholder="{{ 'Permrequests.List.Filters.Labels.BeneficiaryType' | translate }}"
+          formControlName="beneficiary_type"
           [multiple]="true"
           [closeOnSelect]="false"
         >
@@ -86,7 +86,7 @@
             ng-label-tmp
             let-item="item"
           >
-            {{ 'Permrequests.Enums.Scope.' + item.value | translate }}
+            {{ 'Permrequests.Enums.BeneficiaryType.' + item.value | translate }}
           </ng-template>
         </ng-select>
 
@@ -170,10 +170,13 @@
   </ng-template>
 
   <ng-template
-    #cellScopeTemplate
+    #cellBeneficiaryTypeTemplate
     let-value="value"
+    let-organism="organism"
   >
-    {{ renderScope(value) }}
+    <span [title]="renderBeneficiaryType(value, organism)">
+      {{ renderBeneficiaryType(value, organism) }}
+    </span>
   </ng-template>
 
   <ng-template
@@ -269,16 +272,22 @@
       </ng-template>
     </ngx-datatable-column>
     <ngx-datatable-column
-      name="{{ 'Permrequests.List.Columns.Scope' | translate }}"
-      [prop]="PROP_SCOPE"
-      [maxWidth]="100"
+      name="{{ 'Permrequests.List.Columns.BeneficiaryType' | translate }}"
+      [prop]="PROP_BENEFICIARY_TYPE"
+      [maxWidth]="200"
     >
       <ng-template
         ngx-datatable-cell-template
         let-permissionRequest="row"
       >
         <ng-template
-          *ngTemplateOutlet="cellScopeTemplate; context: { value: permissionRequest[PROP_SCOPE] }"
+          *ngTemplateOutlet="
+            cellBeneficiaryTypeTemplate;
+            context: {
+              value: permissionRequest[PROP_BENEFICIARY_TYPE],
+              organism: permissionRequest.organism_name
+            }
+          "
         ></ng-template>
       </ng-template>
     </ngx-datatable-column>

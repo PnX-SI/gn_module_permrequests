@@ -3,6 +3,11 @@
   flex-direction: column;
   gap: 1rem;
 
+  &__beneficiaries {
+    max-height: 10rem;
+    overflow-y: auto;
+  }
+
   &__row {
     display: flex;
     gap: 1rem;
