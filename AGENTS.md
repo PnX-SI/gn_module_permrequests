@@ -9,7 +9,7 @@ Ce dépôt contient un module GeoNature dédié aux demandes de permissions d’
 - backend/ : package Python principal du module
 - frontend/ : interface utilisateur et logique côté navigateur utilisant Angular.
 - config/ : exemples et fichiers de configuration du module
-- migrations/ : scripts de migrations applicatifs si nécessaire
+- backend/gn_module_permrequests/migrations/ : migrations Alembic du module
 
 ## Principes de travail
 
