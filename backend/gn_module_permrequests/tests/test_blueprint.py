@@ -12,7 +12,8 @@ from pypnusershub.tests.utils import logged_user
 from ref_geo.models import BibAreasTypes, LAreas
 from sqlalchemy import select
 
-from gn_module_permrequests.models import PermissionRequest
+from gn_module_permrequests.custom_area import geometries_from_geojson
+from gn_module_permrequests.models import CustomArea, PermissionRequest
 
 
 @pytest.fixture
@@ -448,14 +449,82 @@ def test_update_validated_can_mark_in_progress_and_reset(client, users, taxon_id
 
 
 def test_geometries_from_geojson_keeps_all_features():
-    from gn_module_permrequests.blueprint import _geometries_from_geojson
-
     polygon = {"type": "Polygon", "coordinates": [[[0, 0], [0, 1], [1, 1], [0, 0]]]}
     collection = {
         "type": "FeatureCollection",
         "features": [{"type": "Feature", "geometry": polygon} for _ in range(3)],
     }
 
-    assert len(_geometries_from_geojson(collection)) == 3
-    assert _geometries_from_geojson({"type": "Feature", "geometry": polygon}) == [polygon]
-    assert _geometries_from_geojson({"type": "FeatureCollection", "features": []}) == []
+    assert len(geometries_from_geojson(collection)) == 3
+    assert geometries_from_geojson({"type": "Feature", "geometry": polygon}) == [polygon]
+    assert geometries_from_geojson({"type": "FeatureCollection", "features": []}) == []
+
+
+@pytest.mark.parametrize(
+    "orderby",
+    [
+        "id_permission_request",
+        "created_on",
+        "expiration_date",
+        "author.nom_complet",
+        "validator.nom_complet",
+        "status",
+        "sensitivity_filter",
+        "scope",
+    ],
+)
+@pytest.mark.parametrize("sort", ["asc", "desc"])
+@pytest.mark.parametrize("filters", [{}, {"scope": "USER", "validated": "none"}])
+def test_list_permission_requests_orders_by_each_column(
+    client, users, taxon_ids, orderby, sort, filters
+):
+    create_permission_request(users["admin_user"], description="Ordered", taxa_ids=taxon_ids[:2])
+
+    with logged_user(client, users["admin_user"]):
+        response = client.get(
+            "/permrequests/",
+            query_string={"orderby": orderby, "sort": sort, "per_page": 100, **filters},
+        )
+
+    assert response.status_code == 200
+    assert response.get_json()["total"] >= 1
+
+
+def test_update_validated_syncs_custom_area_to_l_areas(client, users, taxon_ids):
+    created = create_permission_request(
+        users["admin_user"], description="Custom area", taxa_ids=taxon_ids[:2]
+    )
+    polygon = {
+        "type": "Polygon",
+        "coordinates": [[[6.0, 45.0], [6.1, 45.0], [6.1, 45.1], [6.0, 45.0]]],
+    }
+    with db.session.begin_nested():
+        created.custom_area = CustomArea(
+            geojson_data={
+                "type": "FeatureCollection",
+                "features": [{"type": "Feature", "geometry": polygon, "properties": {}}],
+            },
+            file_name="zone.geojson",
+        )
+    url = f"/permrequests/{created.id_permission_request}/validated"
+
+    def synced_area_id():
+        return db.session.scalar(
+            select(LAreas.id_area)
+            .join(LAreas.area_type)
+            .where(
+                BibAreasTypes.type_code == "PERMREQUESTS",
+                LAreas.area_code == f"PR-{created.id_permission_request}",
+            )
+        )
+
+    with logged_user(client, users["admin_user"]):
+        assert client.patch(url, json={"validated": True}).status_code == 200
+        id_area = synced_area_id()
+        assert id_area is not None
+        # a second validation updates the same area instead of inserting another one
+        assert client.patch(url, json={"validated": True}).status_code == 200
+        assert synced_area_id() == id_area
+        assert client.patch(url, json={"validated": False}).status_code == 200
+
+    assert synced_area_id() is None
