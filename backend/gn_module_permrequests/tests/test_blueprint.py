@@ -183,6 +183,49 @@ def test_list_permission_requests_respects_scope(client, users, taxon_ids):
     assert other_request.id_permission_request not in ids
 
 
+def test_list_permission_requests_filters_on_permissions(client, users, taxon_ids):
+    author = users["admin_user"]
+    pending = create_permission_request(
+        author, description="Pending", taxa_ids=taxon_ids[:2], sensitivity_filter=True
+    )
+    refused = create_permission_request(
+        author,
+        description="Refused",
+        taxa_ids=taxon_ids[:2],
+        sensitivity_filter=False,
+        validated=False,
+    )
+
+    def listed_ids(query_string):
+        with logged_user(client, author):
+            response = client.get("/permrequests/", query_string={"per_page": 100, **query_string})
+        assert response.status_code == 200
+        return {item["id_permission_request"] for item in response.get_json()["items"]}
+
+    ids = listed_ids({"validated": "none", "sensitivity_filter": "true"})
+    assert pending.id_permission_request in ids
+    assert refused.id_permission_request not in ids
+
+    ids = listed_ids({"validated": "false", "sensitivity_filter": "false"})
+    assert refused.id_permission_request in ids
+    assert pending.id_permission_request not in ids
+
+
+def test_update_permission_request_rejects_non_string_description(
+    client, users, taxon_ids, area_ids
+):
+    created = create_permission_request(
+        users["admin_user"], description="Typed", taxa_ids=taxon_ids[:2], areas_ids=area_ids[:1]
+    )
+
+    with logged_user(client, users["admin_user"]):
+        response = client.patch(
+            f"/permrequests/{created.id_permission_request}", json={"description": 42}
+        )
+
+    assert response.status_code == 400
+
+
 def test_get_permission_request_returns_payload(client, users, taxon_ids, area_ids):
     created = create_permission_request(
         users["admin_user"],
